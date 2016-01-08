@@ -127,7 +127,78 @@ The AuthorizationServerTokenServices interface defines the operations that are n
     JSON web 令牌（JWT）的存储的版本编码所有关于授权到令牌本身的数据（所以没有后端存储在所有这是一个显著优势）。一个缺点就是你不能轻易插销一个访问令牌，所以他们可以在一个短的有效期内被发放和这个撤销方式是用刷新令牌来处理的。另一个缺点就是如果你正在存储大量的用户凭证信息在它里面令牌会变得很大。这个JwtTokenStore事实不是一个真正的存储因为他没有持久化任何数据，但是他可以在DefaultTokenServices令牌值和认证信息之间进行转换中扮演同样的角色。
 
     NOTE: the schema for the JDBC service is not packaged with the library (because there are too many variations you might like to use in practice), but there is an example you can start from in the test code in github. Be sure to @EnableTransactionManagement to prevent clashes between client apps competing for the same rows when tokens are created. Note also that the sample schema has explicit PRIMARY KEY declarations - these are also necessary in a concurrent environment.
-    注意： JDBC服务的模型是不在类库中被打包的（因为可能在练习中你喜欢用的会有许多不同的版本）
+    注意： JDBC服务的模型是不在类库中被打包的（因为可能在练习中你喜欢用的会有许多不同的版本）,但是在github中你有从一个测试代码中得到一个例子。请务必@EnableTransactionManagement，以防止当创建令牌时客户端应用程序之间的冲突争夺相同的行，还需要注意的是示例模式有明确的PRIMARY KEY声明 - 这些也都是必要的并发环境。
+
+### JWT Tokens   JWT令牌
+
+To use JWT tokens you need a JwtTokenStore in your Authorization Server. The Resource Server also needs to be able to decode the tokens so the JwtTokenStore has a dependency on a JwtAccessTokenConverter, and the same implementation is needed by both the Authorization Server and the Resource Server. The tokens are signed by default, and the Resource Server also has to be able to verify the signature, so it either needs the same symmetric (signing) key as the Authorization Server (shared secret, or symmetric key), or it needs the public key (verifier key) that matches the private key (signing key) in the Authorization Server (public-private or asymmetric key). The public key (if available) is exposed by the Authorization Server on the /oauth/token_key endpoint, which is secure by default with access rule "denyAll()". You can open it up by injecting a standard SpEL expression into the AuthorizationServerSecurityConfigurer (e.g. "permitAll()" is probably adequate since it is a public key).
+
+为了使用 JWT令牌你需要在你的授权服务器里面有一个 JWT令牌储存。资源服务器也需要有能力可以解码林令牌所以 jwt令牌存储在一个JWE访问令牌转换器有一个依赖，同样的实现 在授权服务器和资源服务器都是被需要的。该令牌在默认情况下是被标记的，而资源服务器还必须能够验证签名，所以它要么需要同样的对称（签名）密钥作为授权服务器（共享密钥或对称密钥）,或者它需要的公共密钥（验证密钥）可以匹配在授权服务器（公有和私有的非对称密钥）的私有密钥（签名密钥）。公钥（如果有的话）是通过在/ OAuth的/ token_key 端点授权服务器暴露的，默认的的访问规则“denyAll()”是安全的。你可以通过住人一个标准的SPEL表达式在授权服务安全配置器上面来打开它。（例如“permitAll()”可能是足够的因为它是一个公共秘钥）。
+
+To use the JwtTokenStore you need "spring-security-jwt" on your classpath (you can find it in the same github repository as Spring OAuth but with a different release cycle).
+  为了可以使用JWT令牌储存你需要“spring-security-jwt” 在你的classpath上（你可以在同样的github仓库上找到他作为spring OAuth 但是会有不同的版本）。
+
+   ###  Grant Types
+
+  The grant types supported by the AuthorizationEndpoint can be configured via the AuthorizationServerEndpointsConfigurer. By default all grant types are supported except password (see below for details of how to switch it on). The following properties affect grant types:
+   
+ 被授权端点支持的准许类型可以通过授权服务端点配置器配置。默认所有的准许类型除了密码（看下面如何打开他们的细节）都是被支持的。以下的属性影响准许类型：
+   `authenticationManager`: password grants are switched on by injecting an AuthenticationManager.
+   `userDetailsService`: if you inject a UserDetailsService or if one is configured globally anyway (e.g. in a    GlobalAuthenticationManagerConfigurer) then a refresh token grant will contain a check on the user details, to ensure that the account is still active
+   `authorizationCodeServices`: defines the authorization code services (instance of AuthorizationCodeServices) for the auth code grant.
+   `implicitGrantService`: manages state during the imlpicit grant.
+   `tokenGranter`: the TokenGranter (taking full control of the granting and ignoring the other properties above)   
+
+    认证管理者：密码是通过注入一个认证管理者来开关的。
+    用户详细服务：如果你注入一个用户详细信息服务或者是全局中配置的（例如在一个全局认证管理配置器中）然后一个刷新的令牌准许将在一个用户详细上有一个检查,确保该账户是活跃的。
+    认证码服务：为auth码准许定义了认证代码码服务（认证码服务的实例）。
+    隐授权服务：在隐式准许中管理状态。
+    令牌发放：令牌发放（充分控制给予，而忽略上面的其他属性）
+
+    In XML grant types are included as child elements of the authorization-server.
+    在XML发放类型是作为authorization-server的子元素包含的。
+    
+    
+  ###  Configuring the Endpoint URLs    配置端点 URLS
+
+   The AuthorizationServerEndpointsConfigurer has a pathMapping() method. It takes two arguments:
+
+    认证服务端点配置器有一个 pathMapping()方法，有两个参数：
+   The default (framework implementation) URL path for the endpoint
+   The custom path required (starting with a "/")
+
+   默认的端点的URL（框架实现）
+   客户化路径（以一个“/”开始）
+
+    The URL paths provided by the framework are /oauth/authorize (the authorization endpoint), /oauth/token (the token endpoint), /oauth/confirm_access (user posts approval for grants here), /oauth/error (used to render errors in the authorization server), /oauth/check_token (used by Resource Servers to decode access tokens), and /oauth/token_key (exposes public key for token verification if using JWT tokens).
+
+    由框架提供的URL路径 是/oauth/authorize(认证端点)，/oauth/token（令牌端点），/oauth/confirm_access ()，/oauth/error (用来在认证服务渲染错误)，/oauth/check_token (被资源服务用来解码访问令牌)，and /oauth/token_key (如果用JWT令牌的话对令牌验证暴露公钥)。
+   
+
+   N.B. the Authorization endpoint /oauth/authorize (or its mapped alternative) should be protected using Spring Security so that it is only accessible to authenticated users. For instance using a standard Spring Security WebSecurityConfigurer:
+
+      认证端点 /oauth/authorize（或者他的映射替代）通过用spring Security 被保护到以至于只能访问身份验证的用户。例如使用标准的Spring Security Web安全配置器：
+   @Override
+    protected void configure(HttpSecurity http) throws Exception {
+        http
+            .authorizeRequests().antMatchers("/login").permitAll().and()
+        // default protection for all resources (including /oauth/authorize)
+            .authorizeRequests()
+                .anyRequest().hasRole("USER")
+        // ... more configuration, e.g. for form login
+    }
+
+   Note: if your Authorization Server is also a Resource Server then there is another security filter chain with lower priority controlling the API resources. Fo those requests to be protected by access tokens you need their paths not to be matched by the ones in the main user-facing filter chain, so be sure to include a request matcher that picks out only non-API resources in the WebSecurityConfigurer above.
+
+   注意：如果你的认证服务也是资源服务然后有另一个 带有低优先级控制API资源 的security 过滤器。
+    
+
+ 
+
+   
+
+
+   
     
 
 
